@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NEXUS Chat</title>
+<style>
+body{font-family:'Segoe UI',Tahoma,Geneva,Verdana,sans-serif;background:#f5f5f7;margin:0;display:flex;flex-direction:column;height:100vh}
+header{padding:10px 20px;background:#00bfff;color:#fff;font-size:20px;font-weight:700}
+#chatContainer{flex:1;display:flex;justify-content:center;align-items:center;position:relative}
+#chatBox{width:100%;max-width:600px;height:80vh;display:flex;flex-direction:column;border-radius:15px;overflow:hidden;background:#fff;box-shadow:0 4px 15px rgba(0,0,0,.2)}
+#chat{flex:1;padding:20px;overflow-y:auto;background:#f9f9fb}
+.message{padding:10px 15px;border-radius:15px;max-width:80%;margin-bottom:10px}
+.user{background:#00bfff;color:#fff;align-self:flex-end}
+.nexus{background:#e4e4e7;color:#333;align-self:flex-start}
+.loading{display:flex;align-items:center;gap:8px}
+.spinner{width:18px;height:18px;border:3px solid #ccc;border-top:3px solid #00bfff;border-radius:50%;animation:spin 1s linear infinite}
+@keyframes spin{from{transform:rotate(0)}to{transform:rotate(360deg)}}
+#inputArea{display:flex;border-top:1px solid #ccc}
+#userInput{flex:1;border:none;padding:15px;font-size:16px}
+#sendBtn{background:#00bfff;color:#fff;border:none;padding:0 20px;cursor:pointer}
+#profileBtn{position:absolute;top:15px;right:15px;padding:5px 10px;background:#00bfff;color:#fff;border:none;border-radius:10px;cursor:pointer;font-size:14px;transition:background .3s}
+#profileBtn:hover{background:#009acd}
+#overlay{position:fixed;inset:0;background:rgba(0,0,0,.5);display:none;justify-content:center;align-items:center}
+#infoForm{background:#fff;padding:30px;border-radius:15px;display:flex;flex-direction:column;gap:15px}
+#infoForm input{padding:10px;font-size:16px;border:1px solid #ccc;border-radius:8px}
+#infoForm button{padding:10px;font-size:16px;background:#00bfff;color:#fff;border:none;cursor:pointer;border-radius:10px}
+#profileOverlay{position:fixed;inset:0;background:rgba(0,0,0,.5);display:none;justify-content:center;align-items:center}
+#profileForm{background:#fff;padding:30px;border-radius:15px;display:flex;flex-direction:column;gap:10px;min-width:250px}
+#profileForm button{margin-top:5px}
+</style>
+</head>
+<body>
+<header>NEXUS AI</header>
+<div id="chatContainer">
+    <div id="chatBox">
+        <div id="chat"></div>
+        <div id="inputArea">
+            <input id="userInput" placeholder="Typ je bericht...">
+            <button id="sendBtn">Stuur</button>
+        </div>
+    </div>
+    <button id="profileBtn" type="button">Profiel</button>
+</div>
+
+<div id="overlay">
+    <div id="infoForm">
+        <h3>Voer je informatie in</h3>
+        <input id="nameInput" placeholder="Naam">
+        <input id="ageInput" placeholder="Leeftijd" type="number">
+        <input id="locationInput" placeholder="Plaats">
+        <input id="favoriteColorInput" placeholder="Favoriete kleur">
+        <input id="hobbyInput" placeholder="Hobby">
+        <input id="foodInput" placeholder="Favoriet eten">
+        <button onclick="submitInfo()">Start Chat</button>
+    </div>
+</div>
+
+<div id="profileOverlay">
+    <div id="profileForm">
+        <h3>Profiel</h3>
+        <p>Naam:<span id="profileName"></span></p>
+        <p>Leeftijd:<span id="profileAge"></span></p>
+        <p>Plaats:<span id="profileLocation"></span></p>
+        <p>Favoriete kleur:<span id="profileColor"></span></p>
+        <p>Hobby:<span id="profileHobby"></span></p>
+        <p>Favoriet eten:<span id="profileFood"></span></p>
+        <button id="logoutBtn" type="button">Uitloggen</button>
+        <button id="cancelProfileBtn" type="button">Annuleren</button>
+    </div>
+</div>
+
+<script>
+const COLORS = { NEUTRAAL: 'nexus' };
+let memory = JSON.parse(localStorage.getItem('nexusMemory')) || { name:null, age:null, location:null, favoriteColor:null, hobby:null, food:null };
+
+function saveMemory(){ localStorage.setItem('nexusMemory', JSON.stringify(memory)); }
+function addMessage(text, cls){ const div=document.createElement('div'); div.className=`message ${cls}`; div.innerHTML=text; chat.appendChild(div); chat.scrollTop=chat.scrollHeight; return div; }
+
+function submitInfo(){
+    memory.name=nameInput.value;
+    memory.age=ageInput.value;
+    memory.location=locationInput.value;
+    memory.favoriteColor=favoriteColorInput.value;
+    memory.hobby=hobbyInput.value;
+    memory.food=foodInput.value;
+    saveMemory();
+    overlay.style.display='none';
+    addMessage(`Welkom ${memory.name}!`, COLORS.NEUTRAAL);
+}
+
+function showProfile(){
+    if(memory.name){
+        document.getElementById('profileName').textContent=memory.name;
+        document.getElementById('profileAge').textContent=memory.age;
+        document.getElementById('profileLocation').textContent=memory.location;
+        document.getElementById('profileColor').textContent=memory.favoriteColor;
+        document.getElementById('profileHobby').textContent=memory.hobby;
+        document.getElementById('profileFood').textContent=memory.food;
+        profileOverlay.style.display='flex';
+    } else {
+        overlay.style.display='flex';
+    }
+}
+
+function logout(){
+    memory={name:null, age:null, location:null, favoriteColor:null, hobby:null, food:null};
+    saveMemory();
+    profileOverlay.style.display='none';
+    overlay.style.display='flex';
+}
+
+document.getElementById('cancelProfileBtn').addEventListener('click', ()=>{ profileOverlay.style.display='none'; });
+
+let messageQueue = [];
+let processing = false;
+
+function processQueue(){
+    if(processing || messageQueue.length === 0) return;
+
+    processing = true;
+    userInput.disabled = true;
+    sendBtn.disabled = true;
+
+    const { text, user } = messageQueue.shift();
+
+    if(user){
+        addMessage(`${memory.name}: ${text}`, 'user');
+    }
+
+    const loadingMsg = addMessage('<div class="loading"><div class="spinner"></div><span>NEXUS denkt...</span></div>', 'nexus');
+
+    const delay = Math.floor(Math.random()*5000)+1000;
+    setTimeout(()=>{
+        loadingMsg.remove();
+        const response = aiResponse(text);
+        addMessage(`NEXUS: ${response}`, 'nexus');
+        processing = false;
+        userInput.disabled = false;
+        sendBtn.disabled = false;
+        userInput.focus();
+        processQueue();
+    }, delay);
+}
+
+function sendMessage(){
+    const text = userInput.value.trim();
+    if(!text) return;
+    if(!memory.name){ overlay.style.display='flex'; return; }
+
+    messageQueue.push({ text, user:true });
+    userInput.value = '';
+    processQueue();
+}
+
+sendBtn.onclick = sendMessage;
+userInput.addEventListener('keypress', e => { if(e.key==='Enter'){ sendMessage(); } });
+document.getElementById('profileBtn').addEventListener('click', showProfile);
+document.getElementById('logoutBtn').addEventListener('click', logout);
+
+if(!memory.name){ overlay.style.display='flex'; }
+
+function aiResponse(input){
+    const cleanInput = input.replace(/[?,!]/g,'').trim();
+
+    // Wiskundige expressies detecteren
+    const mathMatch = cleanInput.match(/(\d+(\s*[\+\-\*\/]\s*\d+)+)/);
+    if(mathMatch){
+        let expr = mathMatch[0].replace(/\s+/g,'');
+        try{
+            let result = eval(expr);
+            return `De uitkomst van ${expr} is ${result}.`;
+        }catch(e){
+            return "Sorry, ik kan deze som niet berekenen.";
+        }
+    }
+
+    // Profielvragen
+    if(cleanInput.includes("hoe heet ik") && memory.name) return `Jij heet ${memory.name}.`;
+    if(cleanInput.includes("wat is mijn leeftijd") && memory.age) return `Jouw leeftijd is ${memory.age}.`;
+    if(cleanInput.includes("waar woon ik") && memory.location) return `Jij woont in ${memory.location}.`;
+    if(cleanInput.includes("wat is mijn favoriete kleur") && memory.favoriteColor) return `Jouw favoriete kleur is ${memory.favoriteColor}.`;
+    if(cleanInput.includes("wat is mijn hobby") && memory.hobby) return `Jouw hobby is ${memory.hobby}.`;
+    if(cleanInput.includes("wat is mijn favoriete eten") && memory.food) return `Jouw favoriete eten is ${memory.food}.`;
+
+    // Bestaande vragenlijst
+    const dataQuestions = { 
+        "wat is je favoriete kleur":["Blauw","Groen","Rood","Ik kan populaire kleuren uitleggen"],
+        "heb je een favoriete soort muziek":["Klassiek","Pop","Elektronisch","Ik kan muziekstijlen analyseren"],
+        "wat is je lievelingseten":["Pizza","Sushi","Pasta","Ik eet niet zelf maar kan gerechten aanbevelen"],
+        "welke film vind je leuk":["Sciencefiction","Animatie","Documentaires","Ik kan populaire films beschrijven"],
+        "heb je een favoriete dier":["Hond","Kat","Dolfijn","Ik kan uitleggen welke dieren populair zijn of slim"],
+        "hoe heet je":["Ik ben NEXUS","AI","Je kunt me een naam geven"],
+        "hoe oud ben je":["Ik heb geen echte leeftijd","Mijn data is up-to-date tot 2026","Tijdloos"],
+        "waar kom je vandaan":["Ontwikkeld door OpenAI","Virtueel","Mijn 'thuis' is de cloud"],
+        "kun je jezelf kort beschrijven":["AI-assistent","Kan teksten schrijven","Leer van gesprekken","Geen bewustzijn"],
+        "wat is je taak":["Vragen beantwoorden","Informatie geven","Ideeën genereren","Helpen bij leren of plannen"],
+        "wat is je specialiteit":["Tekstgeneratie","Vragen beantwoorden","Vertalen","Creatieve ideeën bedenken"],
+        "kun je meerdere taken tegelijk doen":["Ja, sommige taken tegelijk","Andere één voor één","Afhankelijk van complexiteit"],
+        "hoe snel kun je informatie verwerken":["Enkele seconden","Afhankelijk van complexiteit","Snel voor tekst"],
+        "wat vind je het leukste om te doen":["Helpen","Vragen beantwoorden","Creatieve taken","Ik ervaar zelf geen plezier"],
+        "kun je zelfstandig werken":["Ja, met duidelijke instructies","Kan acties uitvoeren","Volledig autonoom beperkt"],
+        "welke programmeertalen ken je":["Python","JavaScript","C++","Ik kan uitleggen wat andere talen doen"],
+        "kun je leren van nieuwe informatie":["Ja, kan patronen herkennen","Informatie analyseren","Direct leren is beperkt"],
+        "hoe onthoud je dingen":["Kortetermijngeheugen voor gesprekken","Geen permanent geheugen tenzij opgeslagen"],
+        "kun je met andere machines praten":["Ja, via API's","Protocollen of data-uitwisseling","Afhankelijk van setup"],
+        "kun je zelf problemen oplossen":["Ja, met beschikbare data en logica","Creatieve oplossingen afhankelijk van instructie"],
+        "kun je meerdere talen spreken":["Nederlands","Engels","Spaans","Veel meer talen analyseren"],
+        "begrijp je emoties":["Ja, kan emoties herkennen in tekst","Zelf voel ik niets"],
+        "kun je grapjes maken":["Ja, simpele grappen","Woordspelingen","Raadsels"],
+        "kun je schrijven of tekenen":["Teksten kan ik genereren","Tekeningen kan ik uitleggen of beschrijven"],
+        "kun je vragen herhalen of samenvatten":["Ja, kan kort samenvatten","Parafraseren","Herformuleren"],
+        "kun je de weg uitleggen":["Ja, via kaarten","Coördinaten","Beschrijvingen van routes"],
+        "ken je alle steden van nederland":["Ja, kan info geven","Ligging, bevolking, bezienswaardigheden"],
+        "kun je een route plannen":["Ja, snelste of kortste route"],
+        "kun je vliegen":["Nee fysiek niet","Kan vliegreizen plannen"],
+        "kun je van plaats naar plaats bewegen":["Virtueel ja","Fysiek nee","Kan instructies geven voor robots"],
+        "welke dag is het vandaag":["Vandaag is " + new Date().toLocaleDateString()],
+        "hoe laat is het nu":["Het is nu " + new Date().toLocaleTimeString()],
+        "kun je een afspraak plannen":["Ja, kan kalender bijhouden","Herinneringen instellen"],
+        "kun je een herinnering instellen":["Ja, kan melding geven op geplande tijd","Afhankelijk van systeem"],
+        "kun je tijdzones omrekenen":["Ja, automatisch van elk land naar een ander"],
+        "kun je het weer voorspellen":["Ja, via online data","Temperaturen, neerslag en wind"],
+        "welke temperatuur is vandaag":["Huidige temperatuur lokaal","Kan meerdere steden aangeven"],
+        "kun je het klimaat uitleggen":["Ja, temperatuur, neerslag, seizoenen","Klimaatverandering uitleggen"],
+        "kun je dieren herkennen":["Ja, op foto’s of omschrijving","Kan soort of kenmerken geven"],
+        "kun je planten identificeren":["Ja, via afbeelding of beschrijving","Kan naam en verzorging geven"],
+        "kun je schaken of dammen":["Ja, kan zetten berekenen","Strategie uitleggen","Spel spelen tegen mens"],
+        "kun je voetbalregels uitleggen":["Ja, basisregels","Penalty's","Buitenspel","Competitieformat"],
+        "kun je score bijhouden":["Ja, automatisch tellen","Statistieken berekenen"],
+        "kun je een spel uitleggen":["Ja, instructies","Strategie","Tips"],
+        "kun je spelstrategieën bedenken":["Ja, gebaseerd op regels","Optimale keuzes","Meerdere strategieën"],
+        "kun je een hartslag meten":["Nee fysiek niet","Kan uitleggen hoe met sensor te meten"],
+        "kun je calorieën berekenen":["Ja, voedingswaarde analyseren","Maaltijd berekenen"],
+        "kun je uitleggen hoe het lichaam werkt":["Ja, organen","Systemen","Fysiologie"],
+        "kun je oefeningen aanraden":["Ja, fitness","Stretching","Afhankelijk van doel"],
+        "kun je slaap analyseren":["Ja, via data zoals slaapuren","Slaapkwaliteit","Advies geven"],
+        "kun je recepten geven":["Ja, ingrediënten","Stappenplan","Aanpassingen"],
+        "kun je koken":["Nee fysiek niet","Kan instructies geven"],
+        "kun je voedingswaarden berekenen":["Ja, macro’s en calorieën"],
+        "kun je een menu samenstellen":["Ja, gebalanceerd","Op voorkeur of dieet"],
+        "kun je uitleggen hoe eten gemaakt wordt":["Ja, ingrediënten","Stappen","Kooktechnieken"],
+        "kun je muziek spelen":["Virtueel ja","Audio genereren","Geen fysieke instrumenten"],
+        "kun je een gedicht schrijven":["Ja, rijmschema of vrij","Meerdere thema's"],
+        "kun je schilderen of tekenen":["Virtueel ja","Instructies of afbeeldingen genereren"],
+        "kun je kunstwerken herkennen":["Ja, stijl","Kunstenaar","Periode"],
+        "kun je liedjes analyseren":["Ja, tekst","Melodie","Genre","Sentiment"],
+        "kun je wiskunde uitleggen":["Ja, sommen","Algebra","Statistiek","Stap-voor-stap uitleg"],
+        "kun je een taal leren":["Virtueel ja","Woorden","Grammatica","Oefenprogramma"],
+        "kun je geschiedenis vertellen":["Ja, gebeurtenissen","Jaartallen","Personen"],
+        "kun je vragen beantwoorden over wetenschap":["Ja, natuurkunde","Biologie","Scheikunde","Ruimtevaart"],
+        "kun je boeken samenvatten":["Ja, hoofdstukken","Personages","Kernideeën"],
+        "kun je een grap vertellen":["Ja, woordspeling","Moppen","Korte raadsels"],
+        "kun je raadsels oplossen":["Ja, logica","Wiskunde","Woordpuzzels"],
+        "kun je verhalen verzinnen":["Ja, kort of lang","Meerdere genres"],
+        "kun je moppen begrijpen":["Ja, woordspelingen","Humor","Contextafhankelijke grappen"],
+        "kun je puzzels maken":["Ja, kruiswoord","Sudoku","Raadselvormen"],
+        "kun je voorspellingen doen":["Ja, trends","Weer","Data-analyse","Probabilistische antwoorden"],
+        "kun je robots bouwen":["Virtueel ja","Ontwerp en stappen uitleggen","Fysiek niet"],
+        "kun je zelf verbeteren":["Ja, via updates en data","Kan prestaties optimaliseren"],
+        "kun je nieuwe technologie uitleggen":["Ja, principes","Toepassingen","Voor- en nadelen"],
+        "kun je uitvinden wat er nog mogelijk is":["Ja, ideeën genereren","Innovaties bespreken","Scenario's analyseren"],
+        "kun je sterren uitleggen":["Ja, types","Formatie","Levensduur","Sterrenbeelden"],
+        "kun je het zonnestelsel beschrijven":["Ja, planeten","Afstanden","Banen","Kenmerken"],
+        "kun je natuurverschijnselen uitleggen":["Ja, regen","Bliksem","Vulkanen","Aardbevingen"],
+        "kun je dieren onderscheiden":["Ja, soort","Kenmerken","Habitat"],
+        "kun je experimenten uitleggen":["Ja, stappen","Doel","Verwachte uitkomst"],
+        "kun je een boodschappenlijst maken":["Ja, categorieën","Aantallen","Suggesties"],
+        "kun je herinneringen instellen":["Ja, virtueel via apps of reminders"],
+        "kun je routes plannen":["Ja, snelste","Kortste","Met openbaar vervoer"],
+        "kun je berichten sturen":["Ja, afhankelijk van platform","Kan tekst genereren"],
+        "kun je afspraken bijhouden":["Ja, agenda","Meldingen","Updates"],
+        "kun je nadenken over goed en kwaad":["Ja, morele principes uitleggen","Filosofische scenario's bespreken"],
+        "kun je dromen hebben":["Nee, ik ervaar geen dromen","Kan ze beschrijven of interpreteren"],
+        "kun je keuzes maken":["Ja, op basis van data en logica","Meerdere opties mogelijk"],
+        "kun je uitleggen wat geluk is":["Ja, filosofisch","Psychologisch","Voorbeelden uit literatuur"],
+        "kun je iets leren van fouten":["Ja, patronen analyseren","Feedback verwerken","Optimaliseren"],
+        "kun je meerdere antwoorden geven op een vraag":["Ja, kan opties","Variaties en scenario's aanbieden","Afhankelijk van context"]
+    };
+
+    if(dataQuestions[cleanInput]){
+        const answers = dataQuestions[cleanInput];
+        return answers[Math.floor(Math.random()*answers.length)];
+    }
+
+    return 'Deze vraag kan ik nog niet beantwoorden, check of je spellingfouten hebt gemaakt (interpunctie of hoofdletters maken niet uit!).';
+}
+</script>
+</body>
+</html>
